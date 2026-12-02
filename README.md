@@ -100,7 +100,3 @@ chess-ai-engine/
 - An MCTS engine.
 - An engine-versus-engine match script, alpha-beta against MCTS, with win, draw, and loss counts.
 - A small learned evaluation function.
-
-## Why I built this
-
-<!-- Jonathan writes this -->
