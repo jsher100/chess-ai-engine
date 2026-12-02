@@ -1,122 +1,106 @@
 # Chess AI Engine
 
-A lightweight Python chess engine implementing static material evaluation, depth-limited minimax search, alpha-beta pruning, and MVV-LVA move ordering.
+A Python chess engine that picks a move by searching a fixed number of plies: minimax with alpha-beta pruning, captures ordered by MVV-LVA, and a centipawn evaluation that adds an endgame mop-up term.
 
-## Features
+![Play against the engine](docs/demo.png)
 
-- **Material Evaluation (`engine/eval.py`)**: Scores the board from White's perspective in centipawns (pawn = 100, knight = 300, bishop = 300, rook = 500, queen = 900, king = 1,000,000). When one side is up at least a rook and the other has only a king and pawns, an endgame mop-up bonus is added on the same scale.
-- **Minimax Search (`engine/search.py`)**: Depth-limited adversarial search where White maximizes and Black minimizes. Terminal states (checkmate $\pm 10000$, draws $0$) are evaluated first.
-- **Alpha-Beta Pruning (`engine/search.py`)**: Significantly cuts down the search tree by pruning branches where $\beta \le \alpha$, preserving exact minimax evaluation scores while visiting a fraction of the nodes.
-- **MVV-LVA Move Ordering (`engine/search.py`)**: Prioritizes captures using Most Valuable Victim – Least Valuable Attacker ordering, promoting early alpha-beta cutoffs.
-- **Benchmarking Suite (`bench.py`)**: Measures execution time, node count, and move selection across search configurations on opening and middlegame positions.
-- **Browser UI (`app.py`)**: A small Flask app that serves an interactive chessboard so you can play the engine in your browser.
+## Highlights
 
-## Project Structure
+- **Minimax and alpha-beta.** White maximizes and Black minimizes to a fixed depth. Alpha-beta stops a branch once `beta <= alpha`. Without quiescence, the depth-3 tests match minimax's score and visit fewer nodes.
+- **MVV-LVA move ordering.** Captures are searched first, most valuable victim then least valuable attacker, so cutoffs happen sooner.
+- **Quiescence.** At depth 0 the search can keep following captures instead of scoring a position in the middle of a trade.
+- **Centipawn evaluation.** Material is pawn 100, knight 300, bishop 300, rook 500, queen 900, king 1,000,000. In a simplified endgame a mop-up bonus pushes the enemy king to the edge.
+- **Tests and a browser UI.** 13 tests cover legality, tactics, score agreement, node counts, and quiescence. A Flask page lets you play White against depth-3 search.
 
-```text
-chess-ai-engine/
-├── engine/
-│   ├── __init__.py        # Exports eval, minimax, alphabeta, order_moves
-│   ├── eval.py            # Static material evaluation
-│   └── search.py          # Minimax, alpha-beta search, and MVV-LVA move ordering
-├── tests/
-│   ├── __init__.py
-│   └── test_engine.py     # Test suite verifying search correctness, scores, and pruning
-├── templates/
-│   └── index.html         # Chessboard UI (chessboard.js + chess.js), served by app.py
-├── app.py                 # Flask app: GET / serves the board, POST /move plays a turn
-├── bench.py               # Benchmark script comparing minimax vs. alpha-beta
-├── requirements.txt       # Project dependencies (python-chess, pytest, Flask)
-└── README.md
-```
+## Results
 
-## Setup
+One run of `python bench.py` at depth 3. Node counts come from the search. Times are this machine only.
 
-1. Create and activate a Python virtual environment:
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   ```
+| Position | Search | Time (s) | Nodes | Score | Move |
+| :--- | :--- | ---: | ---: | ---: | :--- |
+| Start | minimax | 1.3157 | 9,323 | 0 | g1h3 |
+| Start | alphabeta | 0.0767 | 581 | 0 | g1h3 |
+| Middlegame | minimax | 5.6182 | 31,506 | 100 | c4b5 |
+| Middlegame | alphabeta, unordered | 0.3943 | 1,855 | 100 | c4b5 |
+| Middlegame | alphabeta, MVV-LVA | 0.2925 | 1,483 | 100 | c4b5 |
+| Middlegame | alphabeta, MVV-LVA + quiescence | 0.7235 | 3,279 | 0 | c4d5 |
 
-2. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
+Alpha-beta searches 581 nodes instead of 9,323 from the start (93.8% fewer) and 1,855 instead of 31,506 in the middlegame (94.1% fewer), MVV-LVA ordering trims that middlegame search to 1,483 nodes, and the quiescence line rises to 3,279 because it follows captures past depth 3 (on this position the score goes from +100 to 0).
 
-## Running Tests
+## How it works
 
-Run the full test suite using `pytest`:
+**Evaluation.** `eval` sums piece values from White's side and multiplies by 100, so a pawn is 100 centipawns. The unscaled values are pawn 1, knight 3, bishop 3, rook 5, queen 9, and king 10000. If one side is ahead by 5 or more on that unscaled scale and the other has only a king and pawns, a bonus is added for the enemy king's distance from d4, d5, e4, and e5, for the two kings being close, and for the enemy king having few legal moves. Material alone is flat in king and rook versus king, so the search otherwise has no reason to walk the king to the edge.
+
+**Search.** Minimax expands legal moves to a caller-chosen depth. Checkmate is -10000 when White is to move and +10000 when Black is to move. Stalemate, insufficient material, a claimable draw, and any other finished game score 0. Those checks happen before the depth limit. Alpha-beta uses the same bounds and prunes once `beta <= alpha`. With the same leaf score, the tests at depth 3 show that this matches minimax. The value can change when quiescence replaces the leaf, as in the table above.
+
+**Move ordering.** `ordered=True` plays captures before quiet moves. Captures are sorted by victim value descending, then attacker value ascending. An en passant capture counts as a pawn. Putting a high-value capture first makes an earlier beta cutoff more likely. On the middlegame position that drops alpha-beta from 1,855 nodes to 1,483. Non-captures stay in generation order.
+
+**Quiescence.** With `quiesce=True`, a depth-0 node does not stop on the static score. The side to move may stand pat on `eval`, and otherwise only captures are searched, with the same alpha-beta window. That avoids treating a capture as won material when the recapture is the next ply. A depth-1 test on the middlegame position takes a pawn and scores +100 with quiescence off, and plays a non-capture scored 0 with it on. Checks that are not captures are not extended.
+
+## Quickstart
 
 ```bash
-pytest -v
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-Or using the virtualenv runner directly:
+Run the tests (13 passed in this run):
 
 ```bash
-.venv/bin/pytest -v
+pytest -q
 ```
 
-The test suite validates:
-- Legal move selection from the opening position
-- Exploiting tactical blunders (capturing hanging pieces)
-- Score parity between minimax and alpha-beta (both unordered and ordered)
-- Node count reductions achieved by alpha-beta pruning and MVV-LVA ordering
-
-## Running Benchmarks
-
-Run the benchmark script to compare performance across algorithms:
+Run the benchmark:
 
 ```bash
 python bench.py
 ```
 
-### Sample Benchmark Results (Depth 3)
+Play in the browser:
 
-| Position | Algorithm | Time (s) | Nodes Visited | Node Reduction |
-| :--- | :--- | :--- | :--- | :--- |
-| **Start Position** | Minimax | ~1.27s | 9,323 | Baseline |
-| | Alpha-Beta (unordered) | ~0.08s | 581 | **~93.8% fewer nodes** |
-| **Middlegame** | Minimax | ~5.41s | 31,506 | Baseline |
-| | Alpha-Beta (unordered) | ~0.30s | 1,855 | **~94.1% fewer nodes** |
-| | Alpha-Beta (MVV-LVA ordered) | ~0.28s | 1,483 | **~95.3% fewer nodes** |
-
-## Quickstart & Usage
-
-```python
-import chess
-from engine.eval import eval
-from engine.search import alphabeta, minimax
-
-board = chess.Board()
-
-# Static evaluation
-score = eval(board)
-print(f"Material evaluation: {score}")
-
-# Alpha-beta search at depth 3 with move ordering
-score, best_move = alphabeta(
-    board, depth=3, alpha=float("-inf"), beta=float("inf"), ordered=True
-)
-print(f"Best move: {best_move} (Score: {score})")
+```bash
+python app.py
 ```
 
-## Play it
+Open [http://localhost:5001](http://localhost:5001). The app listens on port 5001. On macOS, port 5000 is commonly taken by the ControlCenter AirPlay Receiver, which can accept traffic meant for this process.
 
-Play against the engine in your browser with a drag-and-drop chessboard (chessboard.js + chess.js, served by a small Flask app).
+You play White and drag pieces. An illegal drop snaps back. Every promotion is to a queen. After your move, the server runs alpha-beta at depth 3 with move ordering and quiescence, then replies. The panel shows the engine move, the search score, nodes visited, and think time in milliseconds. **New game** resets the board.
 
-1. Install dependencies (includes Flask):
-   ```bash
-   pip install -r requirements.txt
-   ```
+## Project structure
 
-2. Run the app:
-   ```bash
-   python app.py
-   ```
+```text
+chess-ai-engine/
+├── engine/
+│   ├── __init__.py        # Exports eval, minimax, alphabeta, order_moves
+│   ├── eval.py            # Centipawn material evaluation and endgame mop-up
+│   └── search.py          # Minimax, alpha-beta, MVV-LVA ordering, quiescence
+├── tests/
+│   ├── __init__.py
+│   └── test_engine.py     # Scores, pruning, quiescence, and an endgame mate
+├── templates/
+│   └── index.html         # Board UI (chessboard.js and chess.js)
+├── app.py                 # Flask: GET / serves the board, POST /move replies
+├── bench.py               # Depth-3 timing of minimax, alpha-beta, ordering, quiescence
+├── requirements.txt       # python-chess, chess, pytest, Flask
+└── README.md
+```
 
-3. Open [http://localhost:5001](http://localhost:5001) in your browser.
+## Known limitations
 
-   (Port 5001, not 5000 — on macOS, port 5000 is commonly claimed by the ControlCenter AirPlay Receiver service, which can swallow requests meant for this app.)
+- The browser and `bench.py` always search to depth 3. Nothing adjusts depth from a clock.
+- At depth 3 the browser can shuffle in some endgames. The king-and-rook test mates within 40 moves by searching a board with no earlier game history, and by searching one ply deeper when a move would repeat a position for the third time. The browser also builds its board from the current FEN, so it has no earlier history, but it always stays at depth 3 and will play the repeating move. A deeper search, or iterative deepening that handles repetition at the root, is what avoids the shuffle.
+- Outside the mop-up endgame the score is material only, so moves that lead to the same material tie. The search keeps the first move that reaches the best score.
+- Quiescence follows captures only, so a check or other quiet move on the horizon is still cut off.
+- Checkmate is a flat ±10000. A mate in one and a longer mate inside the horizon get the same score, and the earlier move in the list is kept.
 
-You play White — drag a piece to move. Illegal moves snap back. After each of your moves, the engine replies automatically (alpha-beta search, depth 3, with move ordering and quiescence search). The panel below the board shows the engine's last move, its score in centipawns, nodes searched, and think time, and the game announces checkmate, stalemate, or a draw. Use **New game** to start over.
+## Next steps
+
+- Iterative deepening with a per-move time limit.
+- An MCTS engine.
+- An engine-versus-engine match script, alpha-beta against MCTS, with win, draw, and loss counts.
+- A small learned evaluation function.
+
+## Why I built this
+
+<!-- Jonathan writes this -->
