@@ -79,17 +79,16 @@ def _mop_up_bonus(board: chess.Board, material: int) -> int:
 
 def eval(board: chess.Board) -> int:
     """
-    Evaluate material balance from White's perspective: sum(White) - sum(Black).
+    Evaluate the position from White's perspective, in centipawns.
 
-    Values:
+    Piece values (before scaling):
         P = 1, N = 3, B = 3, R = 5, Q = 9, K = 10000
     Uses board.piece_map() from python-chess.
 
-    When one side is up >= 5 material and the losing side has been reduced
-    to king + pawns only, an endgame mop-up bonus is added in the winning
-    side's favor, and the result is scaled (material * 100 + bonus) so
-    material stays dominant over the bonus. Outside that condition, the
-    plain material sum is returned unscaled.
+    The returned score is always material * 100, plus an endgame mop-up
+    bonus when one side is up >= 5 material and the losing side has been
+    reduced to king + pawns. The bonus is already on the centipawn scale,
+    so material stays dominant and every node in a search uses one scale.
     """
     material = 0
     for piece in board.piece_map().values():
@@ -99,6 +98,5 @@ def eval(board: chess.Board) -> int:
         else:
             material -= val
 
-    if _mop_up_applies(board, material):
-        return material * 100 + _mop_up_bonus(board, material)
-    return material
+    bonus = _mop_up_bonus(board, material) if _mop_up_applies(board, material) else 0
+    return material * 100 + bonus

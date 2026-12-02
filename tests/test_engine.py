@@ -133,14 +133,14 @@ def test_alphabeta_depth1_without_quiescence_shows_horizon_effect():
     """
     Without quiescence, alphabeta depth 1 on the middlegame FEN is fooled by
     the horizon effect: it greedily grabs a pawn (Bxf7+ or Nxe5) and reports
-    a score of +1, never looking far enough ahead to see the capturing piece
-    gets recaptured.
+    a score of +100 centipawns, never looking far enough ahead to see the
+    capturing piece gets recaptured.
     """
     board = chess.Board(MIDDLEGAME_FEN)
     score, move = alphabeta(board, 1, float("-inf"), float("inf"), quiesce=False)
     assert board.is_capture(move)
     assert board.san(move) in ("Bxf7+", "Nxe5")
-    assert score == 1
+    assert score == 100
 
 
 def test_alphabeta_depth1_with_quiescence_resolves_horizon_effect():
